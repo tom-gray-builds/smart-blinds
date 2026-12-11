@@ -5,10 +5,12 @@ A Web Bluetooth PWA for controlling Tuiss SmartView (MotionBlinds) BLE motorized
 ## Features
 
 - **Scan & connect** to Bluetooth Low Energy motorized blinds
+- **Two independent Roman blind slots** for MAC references `EA:44:F2:45:58:EA` and `D6:6E:52:0C:8A:40`
 - **Open / Close / Stop** individual blinds with one tap
+- **Open All / Close All** after both blinds are connected and verified
 - **Position slider** — set any blind to 0–100%
 - **Battery & status** readout from the blind hardware
-- **Save & name blinds** — persisted in localStorage across sessions
+- **Save & name each blind** — assignments persisted in localStorage across sessions
 - **Offline support** — PWA with service worker caching
 - **Dark mode** — respects system preference, with light mode support
 - **Mobile-first** — designed for phone use with large touch targets and safe area support
@@ -17,9 +19,13 @@ A Web Bluetooth PWA for controlling Tuiss SmartView (MotionBlinds) BLE motorized
 
 This app targets **Tuiss SmartView** / **MotionBlinds** / **Coulisse** Bluetooth motorized blinds — the kind that ship with a QR code sticker showing a Blind ID (MAC address like `C4:C6:FE:72:82:DE`).
 
-The app tries the **MotionBlinds BLE protocol** first (well-documented, used by most Tuiss hardware), and falls back to the **Tuiss-specific protocol** if that doesn't work.
+The app identifies the protocol from the service actually exposed by the selected device. A valid status response is required before any blind controls unlock.
 
 ## How to Use
+
+The app shows one card for each configured MAC reference. Connect each card separately, confirm that the selected device is the blind carrying that physical label, and give it a name in Settings. Commands stay locked until the expected Tuiss/MotionBlinds service and a valid status response have been verified. Open All and Close All are available only when both cards are verified and connected.
+
+Web Bluetooth intentionally does not expose a peripheral's MAC address. The app therefore cannot compare the selected peripheral's live address against the printed reference: pairing requires your explicit physical-label confirmation. The browser's opaque device ID is remembered where its Bluetooth permissions allow.
 
 ### Deploy
 

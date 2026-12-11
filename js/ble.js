@@ -6,7 +6,7 @@ const listeners = new Map();  // deviceId -> Set<callback>
 /**
  * Scan for blinds using Web Bluetooth.
  * Must be called from a user gesture (click/tap).
- * Tries MotionBlinds service first, falls back to Tuiss.
+ * Finds a device advertising either supported service.
  */
 export async function scanForBlinds() {
   const device = await navigator.bluetooth.requestDevice({
@@ -20,6 +20,15 @@ export async function scanForBlinds() {
 }
 
 /**
+ * Return a previously authorized device when the browser still remembers it.
+ */
+export async function getRememberedDevice(deviceId) {
+  if (!deviceId || !navigator.bluetooth.getDevices) return null;
+  const devices = await navigator.bluetooth.getDevices();
+  return devices.find(device => device.id === deviceId) || null;
+}
+
+/**
  * Connect to a blind device and discover services.
  */
 export async function connect(device) {
@@ -28,29 +37,35 @@ export async function connect(device) {
   }
 
   const server = await device.gatt.connect();
+  const services = await server.getPrimaryServices();
+  const serviceIds = new Set(services.map(service => service.uuid));
+  let protocol;
+  let service;
+  let cmdChar;
+  let notifyChar;
 
-  // Try MotionBlinds first
-  let protocol = 'motionblinds';
-  let service, cmdChar, notifyChar;
-
-  try {
+  if (serviceIds.has(MOTIONBLINDS.SERVICE)) {
+    protocol = 'motionblinds';
     service = await server.getPrimaryService(MOTIONBLINDS.SERVICE);
     cmdChar = await service.getCharacteristic(MOTIONBLINDS.CMD_CHAR);
     notifyChar = await service.getCharacteristic(MOTIONBLINDS.NOTIFY_CHAR);
-  } catch {
-    // Fall back to Tuiss
+  } else if (serviceIds.has(TUISS.SERVICE)) {
     protocol = 'tuiss';
     service = await server.getPrimaryService(TUISS.SERVICE);
     const chars = await service.getCharacteristics();
-    // Tuiss uses the notification characteristic for communication
-    notifyChar = chars.find(c => c.uuid === TUISS.NOTIFY_CHAR) || chars[0];
-    cmdChar = chars.find(c => c.properties.write || c.properties.writeWithoutResponse) || notifyChar;
-
-    // Send Tuiss connection handshake
-    await cmdChar.writeValueWithoutResponse(TUISS.CONNECT_MSG);
+    notifyChar = chars.find(c => c.uuid === TUISS.NOTIFY_CHAR);
+    cmdChar = chars.find(c => c.properties.write || c.properties.writeWithoutResponse);
+  } else {
+    throw new Error('Selected device does not advertise a supported Tuiss/MotionBlinds service');
   }
 
-  // Subscribe to notifications
+  if (!cmdChar || (!cmdChar.properties.write && !cmdChar.properties.writeWithoutResponse)) {
+    throw new Error(`The ${protocol} service has no writable command characteristic`);
+  }
+  if (!notifyChar || (!notifyChar.properties.notify && !notifyChar.properties.indicate)) {
+    throw new Error(`The ${protocol} service has no notification characteristic`);
+  }
+
   await notifyChar.startNotifications();
   notifyChar.addEventListener('characteristicvaluechanged', (event) => {
     const dataView = event.target.value;
@@ -63,8 +78,10 @@ export async function connect(device) {
     }
   });
 
-  // Listen for disconnection
-  device.addEventListener('gattserverdisconnected', () => {
+  const conn = { device, server, cmdChar, notifyChar, protocol };
+  connections.set(device.id, conn);
+  const handleDisconnect = () => {
+    device.removeEventListener('gattserverdisconnected', handleDisconnect);
     connections.delete(device.id);
     const cbs = listeners.get(device.id);
     if (cbs) {
@@ -72,11 +89,23 @@ export async function connect(device) {
         cb({ type: 'disconnected' });
       }
     }
-  });
+  };
+  conn.handleDisconnect = handleDisconnect;
+  device.addEventListener('gattserverdisconnected', handleDisconnect);
 
-  const conn = { device, server, cmdChar, notifyChar, protocol };
-  connections.set(device.id, conn);
+  if (protocol === 'tuiss') {
+    await writeCharacteristic(cmdChar, TUISS.CONNECT_MSG);
+  }
+
   return conn;
+}
+
+async function writeCharacteristic(characteristic, value) {
+  if (characteristic.properties.writeWithoutResponse) {
+    await characteristic.writeValueWithoutResponse(value);
+  } else {
+    await characteristic.writeValueWithResponse(value);
+  }
 }
 
 /**
@@ -84,8 +113,8 @@ export async function connect(device) {
  */
 export async function sendCommand(deviceId, commandBytes) {
   const conn = connections.get(deviceId);
-  if (!conn) throw new Error('Not connected');
-  await conn.cmdChar.writeValueWithoutResponse(commandBytes);
+  if (!conn || !conn.server.connected) throw new Error('Not connected');
+  await writeCharacteristic(conn.cmdChar, commandBytes);
 }
 
 /**
@@ -103,6 +132,7 @@ export function disconnect(deviceId) {
   if (conn && conn.server.connected) {
     conn.server.disconnect();
   }
+  if (conn) conn.device.removeEventListener('gattserverdisconnected', conn.handleDisconnect);
   connections.delete(deviceId);
 }
 
