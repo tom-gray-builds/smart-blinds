@@ -312,6 +312,28 @@ body {
   font-size: 1.1rem;
 }
 
+.identity-note {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  margin: 4px 0 12px;
+}
+
+.bulk-controls {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.bulk-controls .btn {
+  min-height: 44px;
+}
+
+.bulk-controls .btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* Blind cards */
 .blinds-list {
   display: flex;
@@ -348,6 +370,12 @@ body {
 .battery-info {
   font-size: 0.75rem;
   color: var(--text-muted);
+}
+
+.blind-reference {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .blind-status {

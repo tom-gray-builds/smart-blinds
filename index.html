@@ -18,9 +18,6 @@
     <header class="app-header">
       <h1>Smart Blinds</h1>
       <div class="header-actions">
-        <button id="btn-add" class="btn btn-icon" title="Add blind" aria-label="Add blind">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-        </button>
         <button id="btn-settings" class="btn btn-icon" title="Settings" aria-label="Settings">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
         </button>
@@ -64,18 +61,10 @@
     </div>
 
     <main class="app-main">
-      <div id="empty-state" class="empty-state">
-        <div class="empty-icon">
-          <svg width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2" opacity="0.4">
-            <rect x="12" y="8" width="40" height="48" rx="4"/>
-            <line x1="12" y1="18" x2="52" y2="18"/>
-            <line x1="12" y1="28" x2="52" y2="28"/>
-            <line x1="12" y1="38" x2="52" y2="38"/>
-            <line x1="12" y1="48" x2="52" y2="48"/>
-          </svg>
-        </div>
-        <p>No blinds added yet</p>
-        <button id="btn-add-first" class="btn btn-primary">Add Your First Blind</button>
+      <p class="identity-note">Each card is a separate blind. Web Bluetooth hides MAC addresses, so confirm the label shown on the physical blind when pairing; controls unlock only after a valid Tuiss/MotionBlinds status response.</p>
+      <div class="bulk-controls" aria-label="All blind controls">
+        <button id="btn-open-all" class="btn btn-action btn-open" disabled>Open All</button>
+        <button id="btn-close-all" class="btn btn-action btn-close" disabled>Close All</button>
       </div>
 
       <div id="blinds-list" class="blinds-list"></div>

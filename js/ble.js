@@ -6,16 +6,14 @@ const listeners = new Map();  // deviceId -> Set<callback>
 /**
  * Scan for blinds using Web Bluetooth.
  * Must be called from a user gesture (click/tap).
- * Tries MotionBlinds service first, falls back to Tuiss.
+ * Finds a device advertising either supported service.
  */
 export async function scanForBlinds() {
   const device = await navigator.bluetooth.requestDevice({
-    filters: [
-      { services: [MOTIONBLINDS.SERVICE] },
-      { services: [TUISS.SERVICE] },
-    ],
+    acceptAllDevices: true,
     optionalServices: [MOTIONBLINDS.SERVICE, TUISS.SERVICE],
   });
+  console.info('[BLE] Selected device:', { name: device.name, id: device.id });
   return device;
 }
 
@@ -27,30 +25,81 @@ export async function connect(device) {
     return connections.get(device.id);
   }
 
+  let lastError;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      return await connectOnce(device);
+    } catch (err) {
+      lastError = err;
+      console.warn(`[BLE] Connection attempt ${attempt} failed:`, err);
+      if (device.gatt?.connected) {
+        try { device.gatt.disconnect(); } catch {}
+      }
+      if (attempt < 3) {
+        await new Promise(resolve => setTimeout(resolve, 800 * attempt));
+      }
+    }
+  }
+  throw lastError;
+}
+
+async function connectOnce(device) {
   const server = await device.gatt.connect();
+  console.info('[BLE] GATT connected:', device.name || device.id);
 
-  // Try MotionBlinds first
-  let protocol = 'motionblinds';
-  let service, cmdChar, notifyChar;
+  let protocol;
+  let service;
+  let chars;
+  let cmdChar;
+  let notifyChar;
 
+  // Probe each supported UUID directly. Some browsers throw "No Services found"
+  // when getPrimaryServices() is used, even though a supported service is present.
   try {
     service = await server.getPrimaryService(MOTIONBLINDS.SERVICE);
-    cmdChar = await service.getCharacteristic(MOTIONBLINDS.CMD_CHAR);
-    notifyChar = await service.getCharacteristic(MOTIONBLINDS.NOTIFY_CHAR);
-  } catch {
-    // Fall back to Tuiss
-    protocol = 'tuiss';
-    service = await server.getPrimaryService(TUISS.SERVICE);
-    const chars = await service.getCharacteristics();
-    // Tuiss uses the notification characteristic for communication
-    notifyChar = chars.find(c => c.uuid === TUISS.NOTIFY_CHAR) || chars[0];
-    cmdChar = chars.find(c => c.properties.write || c.properties.writeWithoutResponse) || notifyChar;
-
-    // Send Tuiss connection handshake
-    await cmdChar.writeValueWithoutResponse(TUISS.CONNECT_MSG);
+    protocol = 'motionblinds';
+  } catch (motionError) {
+    try {
+      service = await server.getPrimaryService(TUISS.SERVICE);
+      protocol = 'tuiss';
+    } catch (tuissError) {
+      console.warn('[BLE] Supported service discovery failed:', {
+        motion: motionError.message,
+        tuiss: tuissError.message,
+      });
+      throw new Error('No supported Tuiss/MotionBlinds service found on the selected device');
+    }
   }
 
-  // Subscribe to notifications
+  chars = await service.getCharacteristics();
+  console.info('[BLE] Discovered service:', { protocol, uuid: service.uuid, characteristics: chars.map(char => char.uuid) });
+
+  if (protocol === 'motionblinds') {
+    cmdChar = chars.find(c => c.uuid === MOTIONBLINDS.CMD_CHAR);
+    notifyChar = chars.find(c => c.uuid === MOTIONBLINDS.NOTIFY_CHAR);
+  } else {
+    notifyChar = chars.find(c => c.uuid === TUISS.NOTIFY_CHAR);
+    cmdChar = chars.find(c => c.properties.write || c.properties.writeWithoutResponse);
+  }
+
+  console.info('[BLE] Characteristics discovered:', chars.map(({ uuid, properties }) => ({
+    uuid,
+    properties: {
+      read: properties.read,
+      write: properties.write,
+      writeWithoutResponse: properties.writeWithoutResponse,
+      notify: properties.notify,
+      indicate: properties.indicate,
+    },
+  })));
+
+  if (!cmdChar || (!cmdChar.properties.write && !cmdChar.properties.writeWithoutResponse)) {
+    throw new Error(`The ${protocol} service has no writable command characteristic`);
+  }
+  if (!notifyChar || (!notifyChar.properties.notify && !notifyChar.properties.indicate)) {
+    throw new Error(`The ${protocol} service has no notification characteristic`);
+  }
+
   await notifyChar.startNotifications();
   notifyChar.addEventListener('characteristicvaluechanged', (event) => {
     const dataView = event.target.value;
@@ -63,8 +112,10 @@ export async function connect(device) {
     }
   });
 
-  // Listen for disconnection
-  device.addEventListener('gattserverdisconnected', () => {
+  const conn = { device, server, cmdChar, notifyChar, protocol };
+  connections.set(device.id, conn);
+  const handleDisconnect = () => {
+    device.removeEventListener('gattserverdisconnected', handleDisconnect);
     connections.delete(device.id);
     const cbs = listeners.get(device.id);
     if (cbs) {
@@ -72,11 +123,23 @@ export async function connect(device) {
         cb({ type: 'disconnected' });
       }
     }
-  });
+  };
+  conn.handleDisconnect = handleDisconnect;
+  device.addEventListener('gattserverdisconnected', handleDisconnect);
 
-  const conn = { device, server, cmdChar, notifyChar, protocol };
-  connections.set(device.id, conn);
+  if (protocol === 'tuiss') {
+    await writeCharacteristic(cmdChar, TUISS.CONNECT_MSG);
+  }
+
   return conn;
+}
+
+async function writeCharacteristic(characteristic, value) {
+  if (characteristic.properties.writeWithoutResponse) {
+    await characteristic.writeValueWithoutResponse(value);
+  } else {
+    await characteristic.writeValueWithResponse(value);
+  }
 }
 
 /**
@@ -84,8 +147,8 @@ export async function connect(device) {
  */
 export async function sendCommand(deviceId, commandBytes) {
   const conn = connections.get(deviceId);
-  if (!conn) throw new Error('Not connected');
-  await conn.cmdChar.writeValueWithoutResponse(commandBytes);
+  if (!conn || !conn.server.connected) throw new Error('Not connected');
+  await writeCharacteristic(conn.cmdChar, commandBytes);
 }
 
 /**
@@ -103,6 +166,7 @@ export function disconnect(deviceId) {
   if (conn && conn.server.connected) {
     conn.server.disconnect();
   }
+  if (conn) conn.device.removeEventListener('gattserverdisconnected', conn.handleDisconnect);
   connections.delete(deviceId);
 }
 

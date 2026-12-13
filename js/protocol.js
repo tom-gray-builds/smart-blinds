@@ -10,7 +10,7 @@ const MOTIONBLINDS = {
 };
 
 const TUISS = {
-  SERVICE: '00010405-0405-0607-0809-0a0b0c0d1910',
+  SERVICE: '00010203-0405-0607-0809-0a0b0c0d1910',
   NOTIFY_CHAR: '00010304-0405-0607-0809-0a0b0c0d1910',
   CONNECT_MSG: new Uint8Array([0xff,0x03,0x03,0x03,0x03,0x78,0x78,0x78,0x78,0x78,0x78]),
 };
@@ -104,12 +104,15 @@ export function parseResponse(dataView) {
   // Status response: 12 04 0f 02
   if (b0 === 0x12 && b1 === 0x04 && b2 === 0x0f && b3 === 0x02 && dataView.byteLength >= 18) {
     const batteryByte = dataView.getUint8(17);
+    const battery = batteryByte & 0x7f;
+    const position = dataView.getUint8(14);
+    if (battery > 100 || position > 100) return null;
     return {
       type: 'status',
-      battery: batteryByte & 0x7f,
+      battery,
       charging: !!(batteryByte & 0x80),
       speed: dataView.getUint8(12),
-      position: dataView.getUint8(14),
+      position,
     };
   }
 
