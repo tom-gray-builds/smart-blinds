@@ -179,6 +179,32 @@ body {
   cursor: not-allowed;
 }
 
+.connection-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.btn-pair {
+  width: 100%;
+  padding: 14px;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 0.95rem;
+  background: var(--border);
+  color: var(--text);
+  transition: background 0.15s;
+}
+
+.btn-pair:hover {
+  background: #303550;
+}
+
+.btn-pair:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .btn-small {
   padding: 6px 12px;
   border-radius: 6px;
@@ -312,6 +338,28 @@ body {
   font-size: 1.1rem;
 }
 
+.identity-note {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  margin: 4px 0 12px;
+}
+
+.bulk-controls {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.bulk-controls .btn {
+  min-height: 44px;
+}
+
+.bulk-controls .btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* Blind cards */
 .blinds-list {
   display: flex;
@@ -348,6 +396,12 @@ body {
 .battery-info {
   font-size: 0.75rem;
   color: var(--text-muted);
+}
+
+.blind-reference {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .blind-status {

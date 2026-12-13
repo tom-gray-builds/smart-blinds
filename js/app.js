@@ -1,4 +1,4 @@
-import { renderBlinds, addBlind, showSettings, toggleDebug, log } from './ui.js';
+import { renderBlinds, showSettings, toggleDebug, wireBulkControls, log } from './ui.js';
 
 // Detect the BLE environment
 function detectEnvironment() {
@@ -44,41 +44,31 @@ function showSetupGuide(envInfo) {
   }
 
   // Unsupported browser (Firefox, etc.)
-  banner.innerHTML = 'Web Bluetooth is not supported in this browser. Use <strong>Chrome</strong> on desktop/Android.';
+  if (!window.isSecureContext) {
+    banner.innerHTML = 'Web Bluetooth requires HTTPS. Open the GitHub Pages URL instead of a local or HTTP address.';
+  } else if (!navigator.bluetooth) {
+    banner.innerHTML = 'Chrome cannot access Web Bluetooth here. Enable Android Bluetooth and Chrome location services, then reload. If Chrome still blocks it, update Chrome.';
+  } else {
+    banner.innerHTML = 'Web Bluetooth is not supported in this browser. Use <strong>Chrome</strong> on desktop/Android.';
+  }
   banner.style.display = '';
 }
 
 function init() {
   const envInfo = detectEnvironment();
-  const supported = envInfo.hasBluetooth;
 
   log(`Environment: ${envInfo.env}, standalone: ${envInfo.isStandalone}, BLE: ${envInfo.hasBluetooth}`);
 
   showSetupGuide(envInfo);
 
   // Wire up header buttons
-  document.getElementById('btn-add').addEventListener('click', () => {
-    if (!supported) {
-      document.getElementById('setup-guide').style.display = '';
-      return;
-    }
-    addBlind();
-  });
-
   document.getElementById('btn-settings').addEventListener('click', showSettings);
   document.getElementById('btn-debug').addEventListener('click', toggleDebug);
-
-  // Empty state add button
-  document.getElementById('btn-add-first')?.addEventListener('click', () => {
-    if (!supported) {
-      document.getElementById('setup-guide').style.display = '';
-      return;
-    }
-    addBlind();
-  });
+  wireBulkControls();
 
   // Dismiss setup guide
   document.getElementById('btn-dismiss-guide')?.addEventListener('click', () => {
+    localStorage.setItem('smart-blinds-onboarded', 'true');
     document.getElementById('setup-guide').style.display = 'none';
   });
 
@@ -93,7 +83,12 @@ function init() {
 
 // Register service worker
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    window.location.reload();
+  }, { once: true });
+  navigator.serviceWorker.register('./sw.js').catch(err => {
+    console.error('[SW] Registration failed:', err);
+  });
 }
 
 init();

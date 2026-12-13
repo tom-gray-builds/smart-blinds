@@ -1,6 +1,5 @@
-// AES-128 ECB single-block encryption
-// Standalone implementation - Web Crypto API does not support ECB mode
-// Only encrypts single 16-byte blocks (no padding/chaining needed for this use case)
+// Standalone AES-128 ECB block primitives; the protocol layer handles padding.
+// Web Crypto API does not support ECB mode.
 
 const SBOX = [
   0x63,0x7c,0x77,0x7b,0xf2,0x6b,0x6f,0xc5,0x30,0x01,0x67,0x2b,0xfe,0xd7,0xab,0x76,
@@ -20,6 +19,11 @@ const SBOX = [
   0xe1,0xf8,0x98,0x11,0x69,0xd9,0x8e,0x94,0x9b,0x1e,0x87,0xe9,0xce,0x55,0x28,0xdf,
   0x8c,0xa1,0x89,0x0d,0xbf,0xe6,0x42,0x68,0x41,0x99,0x2d,0x0f,0xb0,0x54,0xbb,0x16
 ];
+
+const INV_SBOX = new Uint8Array(256);
+for (let i = 0; i < SBOX.length; i++) {
+  INV_SBOX[SBOX[i]] = i;
+}
 
 const RCON = [0x01,0x02,0x04,0x08,0x10,0x20,0x40,0x80,0x1b,0x36];
 
@@ -53,6 +57,41 @@ function mixColumns(state) {
     state[i+1] = b ^ e ^ xtime(b ^ c);
     state[i+2] = c ^ e ^ xtime(c ^ d);
     state[i+3] = d ^ e ^ xtime(d ^ a);
+  }
+}
+
+function invSubBytes(state) {
+  for (let i = 0; i < 16; i++) {
+    state[i] = INV_SBOX[state[i]];
+  }
+}
+
+function invShiftRows(state) {
+  let t = state[13];
+  state[13] = state[9]; state[9] = state[5]; state[5] = state[1]; state[1] = t;
+  t = state[2]; state[2] = state[10]; state[10] = t;
+  t = state[6]; state[6] = state[14]; state[14] = t;
+  t = state[3];
+  state[3] = state[7]; state[7] = state[11]; state[11] = state[15]; state[15] = t;
+}
+
+function multiply(a, b) {
+  let result = 0;
+  while (b > 0) {
+    if (b & 1) result ^= a;
+    a = xtime(a);
+    b >>= 1;
+  }
+  return result;
+}
+
+function invMixColumns(state) {
+  for (let i = 0; i < 16; i += 4) {
+    const a = state[i], b = state[i + 1], c = state[i + 2], d = state[i + 3];
+    state[i] = multiply(a, 14) ^ multiply(b, 11) ^ multiply(c, 13) ^ multiply(d, 9);
+    state[i + 1] = multiply(a, 9) ^ multiply(b, 14) ^ multiply(c, 11) ^ multiply(d, 13);
+    state[i + 2] = multiply(a, 13) ^ multiply(b, 9) ^ multiply(c, 14) ^ multiply(d, 11);
+    state[i + 3] = multiply(a, 11) ^ multiply(b, 13) ^ multiply(c, 9) ^ multiply(d, 14);
   }
 }
 
@@ -108,4 +147,40 @@ export function aesEcbEncrypt(key, plaintext) {
   addRoundKey(state, expandedKey.subarray(160, 176));
 
   return state;
+}
+
+/**
+ * Decrypt one or more AES-128 ECB blocks.
+ * @param {Uint8Array} key - 16-byte key
+ * @param {Uint8Array} ciphertext - Ciphertext whose length is a multiple of 16
+ * @returns {Uint8Array} Decrypted bytes, including any padding
+ */
+export function aesEcbDecrypt(key, ciphertext) {
+  if (key.length !== 16) {
+    throw new RangeError('AES-128 keys must be 16 bytes');
+  }
+  if (ciphertext.length === 0 || ciphertext.length % 16 !== 0) {
+    throw new RangeError('AES-ECB ciphertext length must be a non-zero multiple of 16');
+  }
+
+  const expandedKey = keyExpansion(key);
+  const plaintext = new Uint8Array(ciphertext.length);
+  for (let offset = 0; offset < ciphertext.length; offset += 16) {
+    const state = new Uint8Array(ciphertext.subarray(offset, offset + 16));
+    addRoundKey(state, expandedKey.subarray(160, 176));
+
+    for (let round = 9; round >= 1; round--) {
+      invShiftRows(state);
+      invSubBytes(state);
+      addRoundKey(state, expandedKey.subarray(round * 16, round * 16 + 16));
+      invMixColumns(state);
+    }
+
+    invShiftRows(state);
+    invSubBytes(state);
+    addRoundKey(state, expandedKey.subarray(0, 16));
+    plaintext.set(state, offset);
+  }
+
+  return plaintext;
 }
